@@ -1563,7 +1563,13 @@ end
 	-- end
 -- end
 
-telePrint("\n\nThank you for playing this game!")
-telePrint("\n\nLUA conversion by Emanuele Bolognesi - http://emabolo.com\n")
+telePrint("\n\nThank you for playing this game!\n\n")
+telePrint("Game design, sounds, arts, text, conversion of the original BASIC code\n")
+telePrint("by Emanuele Bolognesi\n")
+telePrint("Based on Super Star Trek (1978) by Bob Leedom and David Ahl\n\n")
+telePrint("Please see:\n")
+telePrint("* https://superstartrek.com : the official home page of this project")
+telePrint("* https://emabolo.itch.io : to play and download all my other versions")
+telePrint("* https://emabolo.com : my personal blog\n")
 
 os.exit()

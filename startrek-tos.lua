@@ -9,10 +9,27 @@
 *** LEEDOM - APRIL & DECEMBER 1974,
 ***
 *************************************************************
-*** LUA Conversion by Emanuele Bolognesi - v1.0 Oct 2020
+*** LUA Conversion by Emanuele Bolognesi
+*** Version 1.5 - 1 December 2026
 ***
+*** HISTORY
+*** 1.0  October 2020      First TOS version
+*** 1.1  15 November 2026  New game balance, SEC command (also COM 6),
+***                        directions shown for TOR, clearer "stuck" message
+*** 1.2  28 November 2026  REP command; fixed impulse time and the
+***                        atan2 error on Lua 5.3+
+*** 1.3  30 November 2026  Command line arguments: seed, "fast" and
+***                        "difficulty=N"
+*** 1.4  1 December 2026   Docking under attack: Sulu says "We are docked"
+***                        instead of "approaching" (the dock is automatic);
+***                        new end credits
+*** 1.5  1 December 2026   Strained warp engines: a Klingon hit that damages
+***                        no system can lower the max warp by 1 to 3
+***                        (recovers with travel, or at a starbase)
 ***
-*** My blog: http://emabolo.com/
+*** USAGE: lua startrek-tos.lua [seed] [fast] [difficulty=1-4]
+***
+*** My blog: https://emabolo.com/
 *** Github:  https://github.com/emabolo
 ***
 *************************************************************
@@ -144,6 +161,7 @@ function PrintFullMap()
 	for i=1,8 do
 		if DamageLevel[i]<0 then DamageLevel[i]=0 end
 	end
+	WarpLimit = 8
 	mapfile:close()
 	return true
 end
@@ -259,7 +277,7 @@ text = [[
       INSTRUCTIONS FOR 'SUPER STAR TREK'
 
 1. WHEN YOU SEE \COMMAND ?\ PRINTED, ENTER ONE OF THE LEGAL
-     COMMANDS (NAV,SRS,LRS,PHA,TOR,SHE,DAM,COM, OR XXX).
+     COMMANDS (NAV,SRS,LRS,PHA,TOR,SHE,DAM,REP,COM, OR XXX).
 2. IF YOU SHOULD TYPE IN AN ILLEGAL COMMAND, YOU'LL GET A SHORT
      LIST OF THE LEGAL COMMANDS PRINTED OUT.
 3. SOME COMMANDS REQUIRE YOU TO ENTER DATA (FOR EXAMPLE, THE
@@ -339,7 +357,17 @@ OF THE STARSHIP ENTERPRISE:
 \DAM\ COMMAND = DAMAGE CONTROL REPORT
      GIVES THE STATE OF REPAIR OF ALL DEVICES.  WHERE A NEGATIVE
      'STATE OF REPAIR' SHOWS THAT THE DEVICE IS TEMPORARILY
-     DAMAGED.
+     DAMAGED.  WHEN YOU ARE DOCKED, THE REPORT IS FOLLOWED BY THE
+     REPAIRS (SEE THE \REP\ COMMAND).
+
+\REP\ COMMAND = REPAIRS
+     AT A STARBASE ALL SYSTEMS ARE REPAIRED IN LESS THAN A DAY.
+     FAR FROM A STARBASE YOUR CREW CAN REPAIR ONE SYSTEM, OR ALL
+     OF THEM, BUT IT TAKES A LOT OF TIME (AT LEAST ONE STARDATE),
+     AND IT CANNOT BE DONE WHILE KLINGONS ARE IN THE QUADRANT.
+     YOU CAN ALSO TYPE THE SYSTEM NUMBER (REP 2) OR REP A FOR ALL.
+     IF DAMAGE CONTROL IS BROKEN, NOBODY CAN TELL HOW LONG THE
+     REPAIRS WILL TAKE.
 
 \COM\ COMMAND = LIBRARY-COMPUTER
      THE LIBRARY-COMPUTER CONTAINS SIX OPTIONS:
@@ -460,11 +488,11 @@ function checkIfDocked()
 				PhotonTorpedoes=MaxTorpedoes
 				
 				if K3 > 0 then
-					telePrint("SULU: Sir, we are approaching "..AllStarbases[CurrentStarbase].name..". We are still under attack.")
+					telePrint("SULU: We are docked at "..AllStarbases[CurrentStarbase].name..", sir. We are still under attack.")
 				else
 					telePrint("\nUHURA: "..AllStarbases[CurrentStarbase].name.." clears us for normal approach, sir.")
 					telePrint("KIRK: Normal approach procedures, Mister Sulu.")
-					telePrint("SULU: Approaching Stabase, sir. Shields dropped.")			
+					telePrint("SULU: Approaching Starbase, sir. Shields dropped.")			
 				end
 				print()
 				ShieldLevel=0
@@ -478,13 +506,16 @@ function checkIfDocked()
 end
 
 -- Math functions to calculate distance and direction ==================
--- The original code was not using trigonometry
+-- The original code did not use trigonometry
+
+-- math.atan2 is gone since Lua 5.3, where math.atan(y,x) does the same job (older versions still need atan2)
+local atan2 = math.atan2 or math.atan
 
 function getAngle(x,y,mCentreX,mCentreY)
     local dx = x - mCentreX
 	local dy = -(y - mCentreY)
 
-    local inRads = math.atan2(dy, dx)
+    local inRads = atan2(dy, dx)
 
     if inRads < 0 then
         inRads = math.abs(inRads)
@@ -621,6 +652,11 @@ function ShieldControl()
 end
 
 
+-- v1.5: the warp factor the strained warp engines can give (8 when they are fine), rounded down to a tenth
+function WarpLimitNow()
+	return math.floor(WarpLimit*10 + 1e-9)/10
+end
+
 function DamageControl()
 	-- 5680 REM DAMAGE CONTROL - 5690
 	telePrint("KIRK: Damage Control, report.")
@@ -632,7 +668,7 @@ function DamageControl()
 			TimeToRepair=TimeToRepair+.1	-- 1/10 day for each damaged system - regardless of the Damage level
 		end
 	end
-	if TimeToRepair==0 then
+	if TimeToRepair==0 and WarpLimit>=8 then
 		telePrint("SPOCK: All systems report normal, Captain. No ascertainable damage.")
 		return false
 	end
@@ -647,33 +683,209 @@ function DamageControl()
 		for index=1,8 do
 			local tabs = 27
 			if DamageLevel[index]<0 then tabs=26 end  -- for formatting
-			telePrint(formatWithSpaces(DeviceNames[index],tabs) .. roundTo(DamageLevel[index],2) )
+			local Note = ''
+			if index == 1 and WarpLimit < 8 and DamageLevel[1] >= 0 then Note = '   (MAX WARP '..string.format("%g", WarpLimitNow())..')' end
+			telePrint(formatWithSpaces(DeviceNames[index],tabs) .. roundTo(DamageLevel[index],2) .. Note)
 		end
+	end
+
+	-- DAM only reports the damage, REP repairs it. At a starbase DAM goes straight on to the repairs
+	if ShipDocked then RepairControl() end
+	return true
+end
+
+-- Repairs (REP command) ==========================================
+
+-- the stardate is a sum of tenths: this absorbs the rounding errors when it's compared with the deadline
+RepairSlack = 0.000001
+
+function StardatesLeft()
+	return T0+MaxNumOfDays-Stardate
+end
+
+function formatStardates(Time)
+	return string.format("%.1f", Time).." stardates"
+end
+
+-- time of a repair made by the crew, far from any starbase: rounded up to a tenth, never less than one stardate
+function CrewRepairTime(Days)
+	return math.max(1, math.ceil(Days*10 - RepairSlack)/10)
+end
+
+function PermissionToRepair()
+	io.write("SCOTT: Permission to proceed with repairs, sir (Y/N) ? ")
+	local YesNo = string.upper(io.read())
+	if YesNo == "Y" or YesNo == "YES" then
+		telePrint("KIRK: Permission granted.")
+		return true
+	end
+	telePrint("KIRK: Request denied.")
+	--telePrint("SCOTT: Several systems out, sir. Operating on emergency backup.")
+	return false
+end
+
+function SpockStopsRepairs()
+	local Left = math.floor(StardatesLeft()*10 + RepairSlack)/10
+	telePrint("SPOCK: Captain, we only have "..formatStardates(Left).." to complete our mission. If we stop for repairs, it will be the end of the Federation.")
+end
+
+-- docked: the repair party of the starbase fixes everything in less than a day
+function RepairAtStarbase(Damaged)
+	local TimeToRepair=0
+	for i=1,#Damaged do
+		TimeToRepair=TimeToRepair+.1	-- 1/10 day for each damaged system - regardless of the Damage level
+	end
+
+	TimeToRepair=roundTo(TimeToRepair+math.random()*0.5,2)	-- add a random factor and round to 2 decimals
+
+	if TimeToRepair >0.9 then TimeToRepair=0.9 end -- time to repair cannot be more than 1 day
+
+	local RealTime = TimeToRepair+0.1		-- never trust engineers!
+
+	telePrint("\nSCOTT: Sir, the damage control party just beamed to the Enterprise.")
+	telePrint("SCOTT: Estimate time to repair: "..TimeToRepair.." stardates.")
+
+	if RealTime >= StardatesLeft() - RepairSlack then
+		SpockStopsRepairs()
+		return
+	end
+
+	if PermissionToRepair() then
+		for _,i in ipairs(Damaged) do DamageLevel[i]=0 end
+		WarpLimit = 8
+		Stardate=Stardate+RealTime
+		telePrint("SPOCK: All systems operational, Captain.")
+	end
+end
+
+-- far from any starbase: the crew repairs one system, or all of them, and it takes a long time.
+-- With Damage Control broken there are no estimates: the captain finds out how long it took at the end
+function RepairByCrew(Damaged, Choice)
+	if K3>0 then
+		telePrint("SCOTT: Not while we're under attack, Captain!")
+		return
+	end
+
+	local Blind = DamageLevel[6]<0
+	local Worst = 0
+	for _,i in ipairs(Damaged) do Worst = math.max(Worst, -DamageLevel[i]) end
+	local TimeForAll = CrewRepairTime(Worst*1.1)	-- the worst damage plus 10%
+
+	-- with only one damaged system there is nothing to choose: no list and no question, "all" means that one
+	local Alone = #Damaged==1
+	if Alone and (Choice == nil or string.upper(Choice) == 'A' or string.upper(Choice) == 'ALL') then
+		Choice = tostring(Damaged[1])
+		if Blind then
+			telePrint("SCOTT: Damage Control is down, Captain. I can't give you an estimate.")
+		end
+	end
+
+	if Choice == nil then
+		if Blind then
+			telePrint("SCOTT: Damage Control is down, Captain. I can't give you an estimate.")
+			telePrint("SCOTT: These are the systems we can work on:\n")
+		else
+			telePrint("SCOTT: Here's what we can do, Captain:\n")
+		end
+		for _,i in ipairs(Damaged) do
+			if Blind then
+				telePrint("  "..i.."  "..DeviceNames[i])
+			else	-- one system alone takes 80% of its damage
+				telePrint("  "..i.."  "..formatWithSpaces(DeviceNames[i],22)..formatStardates(CrewRepairTime(-DamageLevel[i]*0.8)))
+			end
+		end
+		if Blind then
+			telePrint("  A  ALL SYSTEMS")
+		else
+			telePrint("  A  "..formatWithSpaces("ALL SYSTEMS",22)..formatStardates(TimeForAll))
+		end
+		io.write("\nSCOTT: Which one, sir (0 to cancel)? ")
+		Choice = io.read()
+	end
+
+	Choice = string.upper(string.match(Choice, "^%s*(.-)%s*$"))
+	if Choice == '' or Choice == '0' then
+		telePrint("KIRK: Belay that, Mister Scott.")
+		return
+	end
+
+	local Device, Time
+	if Choice == 'A' or Choice == 'ALL' then
+		Time = TimeForAll
+	else
+		local Number = tonumber(Choice)
+		if Number == nil or Number<1 or Number>8 or Number ~= math.floor(Number) then
+			telePrint("SCOTT: I don't know which system you mean, sir.")
+			return
+		end
+		Device = math.floor(Number)
+		if DamageLevel[Device]>=0 then
+			telePrint("SCOTT: "..DeviceNames[Device].." is working fine, Captain.")
+			return
+		end
+		Time = CrewRepairTime(-DamageLevel[Device]*0.8)
+	end
+
+	local Name = Device and DeviceNames[Device] or "All systems"
+
+	if Blind then
+		local What = Device and ("the "..DeviceNames[Device]) or "all systems"
+		telePrint("SCOTT: We can try to repair "..What..", but I don't know how long it will take.")
+		-- the warning depends only on the days left, so it doesn't reveal anything about the damage
+		if StardatesLeft() < 10 - RepairSlack then
+			local Left = math.floor(StardatesLeft()*10 + RepairSlack)/10
+			telePrint("SPOCK: Captain, we only have "..formatStardates(Left).." to complete our mission. We may not have enough time for these repairs.")
+		end
+	else
+		telePrint("SCOTT: Estimate time to repair "..Name..": "..formatStardates(Time)..".")
+		if Time >= StardatesLeft() - RepairSlack then
+			SpockStopsRepairs()
+			return
+		end
+	end
+
+	if not PermissionToRepair() then return end
+
+	if Device then
+		DamageLevel[Device]=0
+	else
+		for _,i in ipairs(Damaged) do DamageLevel[i]=0 end
+	end
+	Stardate=Stardate+Time
+	telePrint("SCOTT: "..Name.." repaired in "..formatStardates(Time)..", Captain.")
+
+	-- it can only happen with a blind repair
+	if Stardate > T0+MaxNumOfDays + RepairSlack then
+		TimeExpired()
+		GameOver = true
+	end
+end
+
+-- Choice is what was typed after the command (REP 2, REP A), nil if nothing
+function RepairControl(Choice)
+	local Damaged = {}
+	for i=1,8 do
+		if DamageLevel[i]<0 then Damaged[#Damaged+1] = i end
+	end
+	if #Damaged == 0 and WarpLimit >= 8 then
+		telePrint("SPOCK: All systems report normal, Captain. No ascertainable damage.")
+		return
 	end
 
 	if ShipDocked then
-		TimeToRepair=roundTo(TimeToRepair+math.random()*0.5,2)	-- add a random factor and round to 2 decimals
-		
-		if TimeToRepair >0.9 then TimeToRepair=0.9 end -- time to repair cannot be more than 1 day
-		
-		telePrint("\nSCOTT: Sir, the damage control party just beamed to the Enterprise.")
-		telePrint("SCOTT: Estimate time to repair: "..TimeToRepair.." stardates.")
-		io.write("SCOTT: Permission to proceed with repairs, sir (Y/N) ? ")
-		local YesNo = io.read()
-		if YesNo == "Y" then
-			telePrint("KIRK: Permission granted.")
-			for i=1,8 do
-				if DamageLevel[i]<0 then DamageLevel[i]=0 end
-			end
-			Stardate=Stardate+TimeToRepair+0.1;		-- never trust engineers!
-			telePrint("SPOCK: All systems operational, Captain.")
-		else
-			telePrint("KIRK: Request denied.")
-			--telePrint("SCOTT: Several systems out, sir. Operating on emergency backup.") 
-		end
-
+		RepairAtStarbase(Damaged)
+	elseif #Damaged == 0 then
+		-- only strained warp engines: they recover while we travel
+		telePrint("SCOTT: Aye, sir. I'll sit on the warp engines myself and nurse them.")
+	else
+		RepairByCrew(Damaged, Choice)
 	end
-	return true
+end
+
+function RepairOrder(Line)
+	telePrint("KIRK: Mister Scott, we need those repairs.")
+	local Upper = string.upper(Line)
+	RepairControl(string.match(Upper, "^REP%a*%s+(%S+)") or string.match(Upper, "^REP%a*(%d)"))
 end
 
 function Communication()
@@ -814,6 +1026,28 @@ function DistanceCalculator()
 	return true
 end
 
+-- Course and distance to the centre of a sector (computer option 6, or SEC at the main prompt)
+function SectorCourse()
+	if DamageLevel[8]<0 then
+		telePrint("SPOCK: Computer is inoperative, sir.")
+		return false
+	end
+	telePrint("KIRK: Computer, compute course to a sector.")
+	io.write("COMPUTER: Destination sector (row,col)? ")
+	local Coord = io.read()
+	local inp1, inp2 = Coord:match("(%d+)%s*,%s*(%d+)")
+	local row, col = tonumber(inp1), tonumber(inp2)
+	if row == nil or col == nil or row < 1 or row > 8 or col < 1 or col > 8 then
+		telePrint("COMPUTER: Unable to comply.")
+		return false
+	end
+	-- absolute coordinates in cells (the galaxy is 64x64): from our cell to the centre of the target sector
+	local FromX, FromY = (Q1-1)*8+S1, (Q2-1)*8+S2
+	local ToX, ToY = (row-1)*8+4.5, (col-1)*8+4.5
+	PrintDistanceAndDirection(ToX,ToY,FromX,FromY)
+	return true
+end
+
 function StarbaseNavData()
 	telePrint("KIRK: Lay in a course for the starbase, Mister Sulu.")
 	if B3 > 0 then
@@ -848,6 +1082,8 @@ function LibraryComputer()
 			ComputerDone = DistanceCalculator()			--	#8150
 		elseif Command == 5 then
 			ComputerDone = GalaxyMap()					--	#7400
+		elseif Command == 6 then
+			ComputerDone = SectorCourse()
 		else
 			print("FUNCTIONS AVAILABLE FROM LIBRARY-COMPUTER:")
 			print("   0 = CUMULATIVE GALACTIC RECORD")
@@ -855,7 +1091,8 @@ function LibraryComputer()
 			print("   2 = PHOTON TORPEDO DATA")
 			print("   3 = STARBASE NAV DATA")
 			print("   4 = DIRECTION/DISTANCE CALCULATOR")
-			print("   5 = GALAXY 'REGION NAME' MAP\n")
+			print("   5 = GALAXY 'REGION NAME' MAP")
+			print("   6 = COURSE TO A SECTOR\n")
 		end
 	end
 	return false
@@ -939,7 +1176,17 @@ function KlingonsAttack()
 				DamageLevel[SysDamaged]= DamageLevel[SysDamaged] - (Hits/ShieldLevel) - (0.5 * math.random())
 				telePrint("SCOTT: Sir, "..DeviceNames[SysDamaged].." was damaged by the hit.")
 			end
-				
+
+			-- v1.5: a hit that damaged no system can still strain the warp engines: the warp factor drops by 1 to 3,
+			-- never below 1 (the engines are not broken: that is still DamageLevel[1] < 0)
+			if SysDamaged == 0 and math.random() < WarpStrainChance then
+				local Before = WarpLimitNow()
+				WarpLimit = math.max(1, WarpLimit - math.random(1,3))
+				if WarpLimitNow() < Before then
+					telePrint("SCOTT: Captain, we're losing power in the warp engines.")
+				end
+			end
+
 			if ShieldLevel>(ShieldLevel+Hits)/2 and SysDamaged == 0 then
 				telePrint("SCOTT: Shields still holding, sir.")
 			elseif ShieldLevel<20 then
@@ -966,6 +1213,7 @@ function FirePhotonTorpedoes()
 		return false
 	end
 	
+	ShowDirections()	--# same as NAV
 	io.write("CHEKOV: Photon torpedoes ready. Course (1-9)? ")
 	local Course = tonumber(io.read())
 
@@ -1278,9 +1526,11 @@ function CourseControl()
 		telePrint("SULU: I can't feed these coordinates into the panel, sir. It rejects the course change.")
 		return false
 	end
-	MaxWarp = '8'
-	if DamageLevel[1]<0 then MaxWarp = '0.2' end
-	
+	-- broken warp engines: only impulse power, warp 0.2. Strained ones (v1.5): the warp factor of WarpLimit
+	local MaxWarpNum = WarpLimitNow()
+	if DamageLevel[1]<0 then MaxWarpNum = 0.2 end
+	MaxWarp = string.format("%g", MaxWarpNum)
+
 	WarpFactor = nil
 	telePrint("SULU: Course laid in, sir.")
 	
@@ -1296,6 +1546,9 @@ function CourseControl()
 			telePrint("SULU: You mean "..MaxWarp..", Captain? ")
 		elseif (DamageLevel[1]<0 and WarpFactor >.2) then
 			telePrint("SCOTT: Sorry Captain, our star drive is completely burned out. The only thing we have left is impulse power. Max speed = 0.2")
+			WarpFactor = nil
+		elseif MaxWarpNum < 8 and WarpFactor > MaxWarpNum then
+			telePrint("SCOTT: Captain, if we try, we'll overload our own engines.")
 			WarpFactor = nil
 		elseif WarpFactor<0 or WarpFactor>8 then
 			telePrint("SCOTT: I can't give you warp "..WarpFactor..", Captain. These engines are beginning to show signs of stress!")
@@ -1346,7 +1599,13 @@ function CourseControl()
 	if WarpFactor>=1 then
 		RepairFactor=1
 	end
-	
+
+	-- strained warp engines recover as the other systems: one warp factor for each day of travel
+	if WarpLimit < 8 then
+		WarpLimit = math.min(8, WarpLimit + RepairFactor)
+		if WarpLimit >= 8 then telePrint("SCOTT: Captain, "..DeviceNames[1].." has been repaired.") end
+	end
+
 	devIndex = 0
 	for i=1,8 do
 		if DamageLevel[i]<0 then
@@ -1435,7 +1694,9 @@ function CourseControl()
 	DayIncrement=1
 
 	if WarpFactor<1 then
-		DayIncrement = roundTo(WarpFactor,1)	-- time advances slower at impulse speed (?)
+		-- time advances slower at impulse speed, rounded UP to a tenth of a stardate: the 1978 code truncated it,
+		-- so warp 0.099 repaired the ship in no time at all (the epsilon keeps 0.3 from becoming 0.4)
+		DayIncrement = math.ceil(WarpFactor*10 - 1e-9)/10
 	end
 	
 	Stardate=Stardate+DayIncrement		
@@ -1523,11 +1784,16 @@ function generate_new_game()
 	Stardate = 5943+math.random(1,1000) -- Stardate 5943 is the date of the last episode, the game starts after TOS
 	T0 = Stardate
 
-	-- generate no of bases and enemies
-	TotalStarbases=math.random(5,6)-DifficultyLevel
-	TotalKlingonShips=DifficultyLevel+10+math.random(DifficultyLevel*3,DifficultyLevel*6)
-	MaxNumOfDays = TotalKlingonShips + (2-DifficultyLevel)*math.random(3,9)+math.random(4,7)
-	KlingonBaseEnergy = KlingonBaseEnergy * 1+(DifficultyLevel/10*2)
+	-- Generate no of bases and enemies
+	-- ** v1.1 changes **
+	local StarbasesPerLevel = {4, 3, 3, 2}				-- the number of starbases is a key factor so it's no longer random: fewer bases mean the Enterprise is destroyed far from help
+	TotalStarbases=StarbasesPerLevel[math.max(1, math.min(4, DifficultyLevel))]
+	
+	TotalKlingonShips=17+(DifficultyLevel*3)+math.random(0,5); -- Difficulty 1 =>20-25,  Diff.2=>23-28,  3=>26-31,  4=29-34
+	-- the days depend on the number of enemy ships, with a fixed ratio for each level: 1.7 days for each ship on Easy (as in the 1978 game), down to 1.0 on the last level
+	local DaysPerKlingon = {1.7, 1.4, 1.25, 1.15}
+	MaxNumOfDays = math.floor(TotalKlingonShips * DaysPerKlingon[math.max(1, math.min(4, DifficultyLevel))] + 0.5) + math.random(-1,1)
+	KlingonBaseEnergy = KlingonBaseEnergy * (1+(DifficultyLevel/10)) -- 176, 192, 208, 224
 
 	-- init enterprise object
 
@@ -1548,6 +1814,7 @@ function generate_new_game()
 	for i=1,8 do
 		DamageLevel[i]=0
 	end
+	WarpLimit = 8	-- v1.5: the warp factor of the strained warp engines (8: not strained)
 
 	-- init galaxy
 	generate_galaxy_and_objects();
@@ -1572,9 +1839,28 @@ end
 -- **    start of the program                                **
 -- ************************************************************
 
-math.randomseed(os.time())
-
+-- arguments, in any order: a number is the seed (to play the same galaxy again), "fast" removes the
+-- teleprinter delays, "difficulty=N" (or --difficulty=N) sets the level from 1 (easy) to 4 (very hard)
+local Seed, ArgDifficulty
 DisableTeleprint = false
+for _,a in ipairs(arg or {}) do
+	local Level = string.match(a, "^%-*difficulty=(.*)$")
+	if a == 'fast' then
+		DisableTeleprint = true
+	elseif Level then
+		ArgDifficulty = tonumber(Level)
+		if ArgDifficulty == nil or ArgDifficulty < 1 or ArgDifficulty > 4 or ArgDifficulty ~= math.floor(ArgDifficulty) then
+			io.stderr:write("The difficulty must be a number from 1 to 4\n")
+			os.exit(1)
+		end
+	elseif tonumber(a) then
+		Seed = tonumber(a)
+	else
+		io.stderr:write("Usage: lua startrek-tos.lua [seed] [fast] [difficulty=1-4]\n")
+		os.exit(1)
+	end
+end
+math.randomseed(Seed or os.time())
 
 -- COMMENT/UNCOMMENT this if you want
 --askForInstructions()
@@ -1599,12 +1885,13 @@ KlingonShipsNames = {"IKS Amar","IKS B'Moth","IKS Bortas","IKS Buruk","IKS Ch'Ta
 DeviceNames = {"WARP ENGINES","SHORT RANGE SENSORS","LONG RANGE SENSORS","PHASER CONTROL","PHOTON TUBES","DAMAGE CONTROL","SHIELD CONTROL","LIBRARY-COMPUTER"}
 
 -- Game Settings based on Difficulty level ---------------------------------
-DifficultyLevel = 3 -- number between 1 (easy) and 4 (very hard)
+DifficultyLevel = ArgDifficulty or 3 -- number between 1 (easy) and 4 (very hard)
 
 MaxEnergyLevel = 3000	-- Enterprise max energy
 MaxTorpedoes=10
-KlingonBaseEnergy=160	-- Klingon ship energy range from 0.5x to 2x this value
+KlingonBaseEnergy=160	-- Klingon ship energy range from 0.5x to 2x this value (this value is 200 in the original)
 MaxStarsPerSector = 7
+WarpStrainChance = 0.2	-- v1.5: a Klingon hit that damages no system strains the warp engines this often
 
 generate_new_game();
 
@@ -1671,7 +1958,11 @@ while (not GameOver) do
 	--if there is very low total energy or shield are damaged, the game is over
 		if EnergyLevel+ShieldLevel<=10 or (EnergyLevel<=10 and DamageLevel[7]<0) then
 			print()
-			telePrint("SULU: Sir, energy depleted. We're stuck, Captain.")
+			if EnergyLevel+ShieldLevel<=10 then
+				telePrint("SULU: Sir, energy depleted. We're stuck, Captain.")
+			else
+				telePrint("SULU: Sir, the engines have no power, and shield control is down. We can't draw on the energy in the shields. We're stuck, Captain.")
+			end
 			telePrint("KIRK: Mister Scott, report.")
 			telePrint("SCOTT: We're dead, Captain. Locked up. Frozen tight. All propulsion systems read zero.") -- Arena
 			smallDelay(2)
@@ -1681,7 +1972,8 @@ while (not GameOver) do
 		telePrint()
 		io.write("? ")
 
-		Command = string.upper(string.sub(io.read(),1,3))
+		local CommandLine = io.read()
+		Command = string.upper(string.sub(CommandLine,1,3))
 
 		-- Aliases
 		if Command == 'SCR' then Command = 'SRS' end -- Screen
@@ -1696,8 +1988,10 @@ while (not GameOver) do
 		elseif Command == 'TOR' then FirePhotonTorpedoes()
 		elseif Command == 'SHE' then ShieldControl()
 		elseif Command == 'DAM' then DamageControl()
+		elseif Command == 'REP' then RepairOrder(CommandLine)
 		elseif Command == 'STA' then StatusReport()
 		elseif Command == 'POS' then PhotonTorpedoData()
+		elseif Command == 'SEC' then SectorCourse()
 		elseif Command == 'COM' then LibraryComputer()
 		elseif Command == 'MAP' then ComulativeGalacticRecord()
 		elseif Command == 'DEB' then PrintFullMap()
@@ -1712,10 +2006,12 @@ while (not GameOver) do
 			print("  TOR or Torpedo    (TO FIRE PHOTON TORPEDOES)")
 			print("  SHE or Shields    (TO RAISE OR LOWER SHIELDS)")
 			print("  DAM or Damage     (FOR DAMAGE CONTROL REPORTS)")
+			print("  REP or Repair     (TO REPAIR DAMAGED SYSTEMS)")
+			print("  COM or Computer   (TO CALL ON LIBRARY-COMPUTER)")
 			print("  STA or Status     (FOR STATUS REPORT)")
 			--print("  HAI or Hail       (TO OPEN A COMMUNICATION CHANNEL)")
 			print("  POS or Position   (FOR POSITION/DISTANCE OF ENEMIES)")
-			print("  COM or Computer   (TO CALL ON LIBRARY-COMPUTER)")
+			print("  SEC or Sector     (FOR COURSE TO A SECTOR)")
 			print("  MAP or Map        (TO SEE THE SECTORS MAP)")
 			print("  XXX or Exit       (TO RESIGN YOUR COMMAND)\n")
 		end
@@ -1733,7 +2029,13 @@ if TotalKlingonShips>0 then
 end
 	
 
-telePrint("\n\nThank you for playing this game!")
-telePrint("\n\nLUA conversion by Emanuele Bolognesi - http://emabolo.com\n")
+telePrint("\n\nThank you for playing this game!\n\n")
+telePrint("Game design, sounds, arts, text, conversion of the original BASIC code\n")
+telePrint("by Emanuele Bolognesi\n")
+telePrint("Based on Super Star Trek (1978) by Bob Leedom and David Ahl\n\n")
+telePrint("Please see:\n")
+telePrint("* https://superstartrek.com : the official home page of this project")
+telePrint("* https://emabolo.itch.io : to play and download all my other versions")
+telePrint("* https://emabolo.com : my personal blog\n")
 
 os.exit()

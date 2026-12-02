@@ -11,7 +11,7 @@ The first Star Trek game was written by Mike Mayfield in 1971 for the Sigma 7 ma
 The program listing appeared in the famous 1978 book BASIC COMPUTER GAMES - Microcomputer Edition, edited by David Ahl.
 The book's success and the birth of the home computers in 1977 made Super Star Trek one of the most popular games written in BASIC ever created.
 
-For more info about the game, its story, and how to play it, have a look at this article I wrote: [Rediscovering the 1978 Super Star Trek game](https://gamesnostalgia.com/story/182/rediscovering-the-1978-text-only-super-star-trek-game)
+For more info about the game, its story, and how to play it, have a look at [The story of Super Star Trek](https://superstartrek.com/story/) on the game's website, or at this article I wrote: [Rediscovering the 1978 Super Star Trek game](https://gamesnostalgia.com/story/182/rediscovering-the-1978-text-only-super-star-trek-game)
 
 For the ones that are interested in the original code, I added it in the folder "original-version". I downloaded it from [Vintage Basic](http://vintage-basic.net/games.html)
 
@@ -29,13 +29,13 @@ You will notice that I didn't use the normal `print`. The reason is a full speed
 
 Versions included:
 
-- **startrek-tos.lua** : an enhanced version of the LUA port, with the *voices* of the original Star Trek: The Original Series cast - [see here](https://github.com/emabolo/superstartrek/blob/master/tos-version.md) for more info;
+- **startrek-tos.lua** : an enhanced version of the LUA port, with the *voices* of the original Star Trek: The Original Series cast, a new game balance and new commands (current version: 1.5) - [see here](https://github.com/emabolo/superstartrek/blob/master/tos-version.md) for more info;
 - **superstartrek.lua** : 100% faithful port to LUA of the 1978 BASIC version;
 - **superstartrek.pl** : this is the first version I wrote. Perl is already installed on Mac, so it might be easier to try this one if you just want to play it. Mostly aligned with the LUA version, the only difference is the Perl version uses `select` for the delay, which could be a bit more precise. Also, in Perl the main code is on top, while functions are below, I find it easier to read.
 
 ## What's next
 startrek-tos is now my favourite version. More features are coming.
-I'm also planning to port this to Pico-8. Let's see how it goes.
+If you prefer graphics and sound, the TOS version is also available as a web game, with graphics, animations and sound effects, at [superstartrek.com](https://superstartrek.com) and on [itch.io](https://emabolo.itch.io). My other versions (Pico-8 and more) are on itch.io too. They are all free.
 
 
 Happy startrekking!
