@@ -9,11 +9,12 @@
 *** LEEDOM - APRIL & DECEMBER 1974,
 ***
 *************************************************************
-*** LUA Conversion by Emanuele Bolognesi
-*** Version 1.5 - 1 December 2026
+*** "TOS" edition by Emanuele Bolognesi
+***
+*** Version 1.8 - 3 December 2026
 ***
 *** HISTORY
-*** 1.0  October 2020      First TOS version
+*** 1.0  October 2020      LUA conversion and first TOS edition
 *** 1.1  15 November 2026  New game balance, SEC command (also COM 6),
 ***                        directions shown for TOR, clearer "stuck" message
 *** 1.2  28 November 2026  REP command; fixed impulse time and the
@@ -21,16 +22,27 @@
 *** 1.3  30 November 2026  Command line arguments: seed, "fast" and
 ***                        "difficulty=N"
 *** 1.4  1 December 2026   Docking under attack: Sulu says "We are docked"
-***                        instead of "approaching" (the dock is automatic);
-***                        new end credits
+***                        instead of "approaching" (the dock is automatic)
 *** 1.5  1 December 2026   Strained warp engines: a Klingon hit that damages
 ***                        no system can lower the max warp by 1 to 3
-***                        (recovers with travel, or at a starbase)
+*** 1.6  2 December 2026   SEC works like COM 4, with the co-ordinates of
+***                        your sector already written as the starting point
+*** 1.7  2 December 2026   Warp engines: one damage value, like the other
+***                        systems. Strained from -1 to -4.9 (max warp 7.2 to
+***                        4, it recovers 1 point a day), broken only from
+***                        -5 (warp 0.2). REP brings broken engines back to -4
+*** 1.8  3 December 2026   Starbases have 3000 energy and 10 torpedoes, full
+***                        again when the Enterprise re-enters the sector;
+***                        docked under attack the starbase takes the hits and
+***                        gives 300 energy and a torpedo only once (patching
+***                        phasers or tubes if both are broken); a starbase
+***                        with no energy goes dark; no repairs under attack
 ***
 *** USAGE: lua startrek-tos.lua [seed] [fast] [difficulty=1-4]
 ***
-*** My blog: https://emabolo.com/
-*** Github:  https://github.com/emabolo
+*** Homepage: https://superstartrek.com
+*** Github:   https://github.com/emabolo
+*** My blog:  https://emabolo.com/
 ***
 *************************************************************
 --]]
@@ -161,7 +173,6 @@ function PrintFullMap()
 	for i=1,8 do
 		if DamageLevel[i]<0 then DamageLevel[i]=0 end
 	end
-	WarpLimit = 8
 	mapfile:close()
 	return true
 end
@@ -472,35 +483,205 @@ function CheckShipStatus()
 	end
 end
 
+-- Starbases (v1.8, as in the GUI version) ===================================
+-- Each starbase has its own energy, which is also the power of its shields, and its own torpedoes.
+-- Both are full again every time the Enterprise enters the sector (at least two stardates: out and back).
+-- The Enterprise docks by itself when a move ends next to the starbase. Under attack the starbase
+-- takes the Klingon hits with its shields, and it goes dark when its energy is gone. When the Klingons are
+-- all destroyed, the starbase gives what it has left. It never gives the same help twice in a row:
+-- to have it again the Enterprise must end a move away from the starbase and then come back.
+
+function CurrentBase()
+	if B3 > 0 then return AllStarbases[CurrentStarbase] end
+	return nil
+end
+
+-- the starbase the Enterprise is docked at, nil if not docked
+function DockedBase()
+	if ShipDocked then return CurrentBase() end
+	return nil
+end
+
+function BaseIsDark(Base)
+	return Base.dark == true
+end
+
+function formatBaseShields(Base)
+	return math.floor(Base.energy/BaseMaxEnergy*100+0.5).."%"
+end
+
+-- entering a sector: the starbase is full again, and it has not helped us yet
+function RefreshStarbase()
+	local Base = CurrentBase()
+	if Base then
+		Base.energy = BaseMaxEnergy
+		Base.torpedoes = BaseMaxTorpedoes
+		Base.aidGiven = false
+		Base.dark = false
+	end
+end
+
+-- the shields power goes back to the ship energy, as they are dropped
+function DropShields()
+	if ShieldLevel > 0 then
+		EnergyLevel = EnergyLevel+ShieldLevel
+		ShieldLevel = 0
+		return true
+	end
+	return false
+end
+
+-- normal resupply, with no Klingons in the sector: as much as the starbase has left
+function ResupplyAtStarbase(Base)
+	if BaseIsDark(Base) then return end
+	if DropShields() then
+		telePrint("SULU: Shields dropped, sir.")
+	end
+	local Energy = math.max(0, math.min(MaxEnergyLevel-EnergyLevel, Base.energy))
+	local Torpedoes = math.max(0, math.min(MaxTorpedoes-PhotonTorpedoes, Base.torpedoes))
+	EnergyLevel = EnergyLevel+Energy
+	Base.energy = Base.energy-Energy
+	PhotonTorpedoes = PhotonTorpedoes+Torpedoes
+	Base.torpedoes = Base.torpedoes-Torpedoes
+
+	if Energy == 0 and Torpedoes == 0 then
+		telePrint("SCOTT: We have all we need, Captain.")
+		return
+	end
+	local Text = "SCOTT: "..Base.name.." gave us "..math.floor(Energy).." units of energy"
+	if Torpedoes > 0 then Text = Text.." and "..Torpedoes.." torpedoes" end
+	telePrint(Text..".")
+	if EnergyLevel < MaxEnergyLevel then
+		telePrint("SCOTT: They have no more energy to spare, sir. Their shields took a beating.")
+	end
+	if PhotonTorpedoes < MaxTorpedoes and Base.torpedoes == 0 then
+		telePrint("CHEKOV: They have no more torpedoes, Captain.")
+	end
+end
+
+-- emergency dock, under attack: 300 units of energy, one torpedo, and if phasers and torpedoes
+-- are both broken, the least damaged of the two is repaired just enough to work.
+-- Given only once: to have it again the Enterprise must leave the starbase and come back.
+function EmergencyAid(Base)
+	if Base.aidGiven then
+		telePrint("SCOTT: They already gave us what they could spare, Captain.")
+		return
+	end
+	Base.aidGiven = true
+
+	local Energy = math.max(0, math.min(EmergencyEnergy, Base.energy, MaxEnergyLevel-EnergyLevel))
+	EnergyLevel = EnergyLevel+Energy
+	Base.energy = Base.energy-Energy
+	if Energy > 0 then
+		telePrint("SCOTT: "..Base.name.." is transferring "..math.floor(Energy).." units of energy, sir.")
+	end
+
+	if Base.torpedoes > 0 and PhotonTorpedoes < MaxTorpedoes then
+		Base.torpedoes = Base.torpedoes-1
+		PhotonTorpedoes = PhotonTorpedoes+1
+		telePrint("CHEKOV: One photon torpedo beamed aboard, Captain.")
+	end
+
+	if DamageLevel[4]<0 and DamageLevel[5]<0 then
+		local Dev = 4
+		if DamageLevel[5] > DamageLevel[4] then Dev = 5 end
+		telePrint("SCOTT: Their repair party is patching up the "..DeviceNames[Dev]..".")
+		DamageLevel[Dev] = 0
+	end
+
+	-- it gave us its last energy in the middle of a battle: its shields are gone
+	if Base.energy <= 0 then
+		StarbaseGoesDark(Base)
+	end
+end
+
+function StarbaseGoesDark(Base)
+	Base.energy = 0
+	Base.dark = true
+	telePrint("UHURA: Captain, "..Base.name.." has lost all power. Their shields are down.")
+	if ShipDocked then
+		telePrint("SPOCK: The starbase can no longer protect us. We are on our own, Captain.")
+		ShipDocked = false
+		ShipCondition = CheckShipStatus()
+	end
+end
+
+-- the last Klingon of the sector has been destroyed: if we are docked, the starbase refuels us
+function SectorCleared()
+	local Base = DockedBase()
+	if Base then
+		telePrint("\nUHURA: "..Base.name.." thanks us, Captain. They are starting the resupply.")
+		ResupplyAtStarbase(Base)
+	end
+end
+
+-- a move from the starbase: the Klingons fire on the Enterprise, not on the starbase
+function CastOff()
+	if ShipDocked then
+		ShipDocked = false
+		telePrint("SULU: Clear of "..CurrentBase().name..", sir.")
+		ShipCondition = CheckShipStatus()
+	end
+end
+
+-- docked and under attack with the shields down: leaving the starbase would expose the Enterprise,
+-- Spock cancels the command: always, even if the shields can't be raised (shield control broken, or no
+-- energy left): then the only thing to do is to stay under the starbase's protection and fight from here.
+function ShieldsNeededToLeave()
+	if ShipDocked and K3 > 0 and ShieldLevel <= 0 then
+		if DamageLevel[7] >= 0 and EnergyLevel > 0 then
+			telePrint("SPOCK: Klingons are ready to attack, Captain. I would suggest we activate the deflectors before moving.")
+		else
+			telePrint("SPOCK: Klingons are ready to attack, Captain, and we have no way to raise the deflectors. Leaving the starbase would be suicide. I would suggest we stay and fight from here.")
+		end
+		return true
+	end
+	return false
+end
+
+-- docking is automatic when a move ends next to the starbase (the 8 cells around the Enterprise)
 function checkIfDocked()
-	-- checking all the sectors around the Enterprise to see if it's docked
 	ShipDocked=false
 	local enterpriseSector = sectorNumberFromGlobalCx(EntX,EntY)
-	
+	local Adjacent = false
+
 	for i=EntX-1,EntX+1 do
 		for j=EntY-1,EntY+1 do
 			local checkingSector = sectorNumberFromGlobalCx(i,j)	-- 0 if outside borders
 
 			if enterpriseSector == checkingSector and foundStarbaseInCell(i,j) then
-				ShipDocked=true
-				ShipCondition="DOCKED"
-				EnergyLevel=MaxEnergyLevel
-				PhotonTorpedoes=MaxTorpedoes
-				
-				if K3 > 0 then
-					telePrint("SULU: We are docked at "..AllStarbases[CurrentStarbase].name..", sir. We are still under attack.")
-				else
-					telePrint("\nUHURA: "..AllStarbases[CurrentStarbase].name.." clears us for normal approach, sir.")
-					telePrint("KIRK: Normal approach procedures, Mister Sulu.")
-					telePrint("SULU: Approaching Starbase, sir. Shields dropped.")			
-				end
-				print()
-				ShieldLevel=0
-				break
+				Adjacent = true
 			end
 		end
 	end
-	
+
+	local Base = CurrentBase()
+	if Base == nil then
+		-- no starbase in the sector
+	elseif not Adjacent then
+		Base.aidGiven = false		-- we are away from the starbase: it can help us again if we come back
+	elseif BaseIsDark(Base) then
+		telePrint("\nUHURA: "..Base.name.." doesn't answer, sir. They have no power left.")
+		print()
+	else
+		ShipDocked=true
+		ShipCondition="DOCKED"
+		local ShieldsWereUp = DropShields()
+
+		if K3 > 0 then
+			telePrint("SULU: We are docked at "..Base.name..", sir. We are still under attack.")
+			if ShieldsWereUp then telePrint("SULU: Shields dropped, sir.") end
+			telePrint("SPOCK: Their shields cover us now, Captain, as long as they hold.")
+			EmergencyAid(Base)
+		else
+			telePrint("\nUHURA: "..Base.name.." clears us for normal approach, sir.")
+			telePrint("KIRK: Normal approach procedures, Mister Sulu.")
+			telePrint("SULU: Approaching Starbase, sir. Shields dropped.")
+			ResupplyAtStarbase(Base)
+		end
+		print()
+	end
+
 	ShipCondition = CheckShipStatus()
 	return ShipDocked
 end
@@ -652,9 +833,48 @@ function ShieldControl()
 end
 
 
--- v1.5: the warp factor the strained warp engines can give (8 when they are fine), rounded down to a tenth
-function WarpLimitNow()
-	return math.floor(WarpLimit*10 + 1e-9)/10
+-- v1.7: the warp engines have one value, like the other systems, but they are not broken by any damage:
+--   0 or more    healthy, warp 8
+--   -1 to -4.9   strained: they still work, with a lower max warp (each point of damage takes 0.8 off: -4 is warp 4.8)
+--   -5 or less   broken: only impulse power, warp 0.2
+-- A real damage always starts from -5; a strain (a Klingon hit that damaged no system) never goes beyond -4.9.
+WarpBrokenAt = 5		-- the warp engines are broken from this damage on
+WarpStrainMax = 4.9		-- a strain never goes beyond this damage
+WarpEmergencyAt = 4		-- what the crew can do far from a starbase: from broken to -4 (warp 4.8)
+
+function WarpBroken()
+	return DamageLevel[1] <= -WarpBrokenAt
+end
+
+-- the highest warp factor the engines can give now, rounded down to a tenth
+function WarpMaxNow()
+	local Damage = DamageLevel[1]
+	if Damage <= -WarpBrokenAt then return 0.2 end
+	if Damage >= 0 then return 8 end
+	return math.floor((8 + 0.8*Damage)*10 + 1e-9)/10
+end
+
+-- a real damage to a system. The warp engines are broken first (-5), then the usual damage is added
+function DamageDevice(Dev, Amount)
+	if Dev == 1 then DamageLevel[1] = math.min(DamageLevel[1], -WarpBrokenAt) end
+	DamageLevel[Dev] = DamageLevel[Dev] - Amount
+end
+
+-- how much damage the crew can repair far from a starbase (the warp engines only down to -4)
+function CrewRepairAmount(Dev)
+	local Damage = DamageLevel[Dev]
+	if Dev == 1 then
+		if Damage <= -WarpBrokenAt then return -Damage - WarpEmergencyAt end
+		return 0
+	end
+	if Damage < 0 then return -Damage end
+	return 0
+end
+
+-- what the crew leaves after the repair: all, but the warp engines which only get back to -4
+function CrewRepairedLevel(Dev)
+	if Dev == 1 then return -WarpEmergencyAt end
+	return 0
 end
 
 function DamageControl()
@@ -668,7 +888,7 @@ function DamageControl()
 			TimeToRepair=TimeToRepair+.1	-- 1/10 day for each damaged system - regardless of the Damage level
 		end
 	end
-	if TimeToRepair==0 and WarpLimit>=8 then
+	if TimeToRepair==0 then
 		telePrint("SPOCK: All systems report normal, Captain. No ascertainable damage.")
 		return false
 	end
@@ -684,13 +904,13 @@ function DamageControl()
 			local tabs = 27
 			if DamageLevel[index]<0 then tabs=26 end  -- for formatting
 			local Note = ''
-			if index == 1 and WarpLimit < 8 and DamageLevel[1] >= 0 then Note = '   (MAX WARP '..string.format("%g", WarpLimitNow())..')' end
+			if index == 1 and DamageLevel[1] < 0 then Note = '   (MAX WARP '..string.format("%g", WarpMaxNow())..')' end
 			telePrint(formatWithSpaces(DeviceNames[index],tabs) .. roundTo(DamageLevel[index],2) .. Note)
 		end
 	end
 
 	-- DAM only reports the damage, REP repairs it. At a starbase DAM goes straight on to the repairs
-	if ShipDocked then RepairControl() end
+	if ShipDocked and K3 == 0 then RepairControl() end
 	return true
 end
 
@@ -752,7 +972,6 @@ function RepairAtStarbase(Damaged)
 
 	if PermissionToRepair() then
 		for _,i in ipairs(Damaged) do DamageLevel[i]=0 end
-		WarpLimit = 8
 		Stardate=Stardate+RealTime
 		telePrint("SPOCK: All systems operational, Captain.")
 	end
@@ -768,7 +987,7 @@ function RepairByCrew(Damaged, Choice)
 
 	local Blind = DamageLevel[6]<0
 	local Worst = 0
-	for _,i in ipairs(Damaged) do Worst = math.max(Worst, -DamageLevel[i]) end
+	for _,i in ipairs(Damaged) do Worst = math.max(Worst, CrewRepairAmount(i)) end
 	local TimeForAll = CrewRepairTime(Worst*1.1)	-- the worst damage plus 10%
 
 	-- with only one damaged system there is nothing to choose: no list and no question, "all" means that one
@@ -791,7 +1010,7 @@ function RepairByCrew(Damaged, Choice)
 			if Blind then
 				telePrint("  "..i.."  "..DeviceNames[i])
 			else	-- one system alone takes 80% of its damage
-				telePrint("  "..i.."  "..formatWithSpaces(DeviceNames[i],22)..formatStardates(CrewRepairTime(-DamageLevel[i]*0.8)))
+				telePrint("  "..i.."  "..formatWithSpaces(DeviceNames[i],22)..formatStardates(CrewRepairTime(CrewRepairAmount(i)*0.8)))
 			end
 		end
 		if Blind then
@@ -819,11 +1038,15 @@ function RepairByCrew(Damaged, Choice)
 			return
 		end
 		Device = math.floor(Number)
-		if DamageLevel[Device]>=0 then
-			telePrint("SCOTT: "..DeviceNames[Device].." is working fine, Captain.")
+		if CrewRepairAmount(Device) == 0 then
+			if Device == 1 and DamageLevel[1] < 0 then
+				telePrint("SCOTT: The warp engines are working, Captain. They are strained, but they will recover while we travel.")
+			else
+				telePrint("SCOTT: "..DeviceNames[Device].." is working fine, Captain.")
+			end
 			return
 		end
-		Time = CrewRepairTime(-DamageLevel[Device]*0.8)
+		Time = CrewRepairTime(CrewRepairAmount(Device)*0.8)
 	end
 
 	local Name = Device and DeviceNames[Device] or "All systems"
@@ -846,13 +1069,22 @@ function RepairByCrew(Damaged, Choice)
 
 	if not PermissionToRepair() then return end
 
+	-- the warp engines only get back to -4 (warp 4.8): a repair in the middle of a mission is an emergency one
+	local WarpEmergency = false
 	if Device then
-		DamageLevel[Device]=0
+		WarpEmergency = (Device == 1)
+		DamageLevel[Device]=CrewRepairedLevel(Device)
 	else
-		for _,i in ipairs(Damaged) do DamageLevel[i]=0 end
+		for _,i in ipairs(Damaged) do
+			WarpEmergency = WarpEmergency or (i == 1)
+			DamageLevel[i]=CrewRepairedLevel(i)
+		end
 	end
 	Stardate=Stardate+Time
 	telePrint("SCOTT: "..Name.." repaired in "..formatStardates(Time)..", Captain.")
+	if WarpEmergency then
+		telePrint("SCOTT: The warp engines will give us warp "..string.format("%g", WarpMaxNow()).." for now, Captain. They will recover while we travel.")
+	end
 
 	-- it can only happen with a blind repair
 	if Stardate > T0+MaxNumOfDays + RepairSlack then
@@ -863,22 +1095,27 @@ end
 
 -- Choice is what was typed after the command (REP 2, REP A), nil if nothing
 function RepairControl(Choice)
-	local Damaged = {}
+	local Damaged = {}	-- every system with damage: a starbase repairs them all
+	local Crew = {}		-- the ones the crew can repair far from a starbase (the strained warp engines recover by themselves)
 	for i=1,8 do
 		if DamageLevel[i]<0 then Damaged[#Damaged+1] = i end
+		if CrewRepairAmount(i) > 0 then Crew[#Crew+1] = i end
 	end
-	if #Damaged == 0 and WarpLimit >= 8 then
+	if #Damaged == 0 then
 		telePrint("SPOCK: All systems report normal, Captain. No ascertainable damage.")
 		return
 	end
 
-	if ShipDocked then
+	-- under attack the starbase has no repair party to spare (the emergency dock only patches phasers or torpedoes)
+	if ShipDocked and K3 > 0 then
+		telePrint("SCOTT: The starbase can't spare a repair party while we're under attack, Captain!")
+	elseif ShipDocked then
 		RepairAtStarbase(Damaged)
-	elseif #Damaged == 0 then
+	elseif #Crew == 0 then
 		-- only strained warp engines: they recover while we travel
 		telePrint("SCOTT: Aye, sir. I'll sit on the warp engines myself and nurse them.")
 	else
-		RepairByCrew(Damaged, Choice)
+		RepairByCrew(Crew, Choice)
 	end
 end
 
@@ -951,7 +1188,13 @@ function StatusReport()
 	telePrint("Our mission must be completed in "..roundTo(T0+MaxNumOfDays-Stardate,1).." stardates.")
 	
 	if B3>0 then
-		telePrint("UHURA: Captain, "..AllStarbases[CurrentStarbase].name.." is within range.")
+		local Base = CurrentBase()
+		telePrint("UHURA: Captain, "..Base.name.." is within range.")
+		if BaseIsDark(Base) then
+			telePrint("UHURA: They have no power left, sir.")
+		else
+			telePrint("UHURA: Their shields are at "..formatBaseShields(Base)..", with "..math.floor(Base.energy).." units of energy and "..Base.torpedoes.." torpedoes.")
+		end
 	elseif TotalStarbases == 1 then
 		telePrint("SPOCK: Captain, there is only one starbase left. We must protect it.")
 	elseif TotalStarbases>1 then
@@ -960,7 +1203,13 @@ function StatusReport()
 		telePrint("SPOCK: There are no starbases left. ")
 	end
 	
-	telePrint("CHEKOV: Shields level is "..ShieldLevel..", with "..EnergyLevel.." units of energy left." )
+	-- rounded to 2 decimals: Lua 5.5 shows float errors like 1988.8000000000002
+	local function R(n)
+		local r = math.floor(n*100+0.5)/100
+		if r == math.floor(r) then return math.floor(r) end	-- whole numbers without ".0"
+		return r
+	end
+	telePrint("CHEKOV: Shields level is "..R(ShieldLevel)..", with "..R(EnergyLevel).." units of energy left." )
 	
 	if K3>0 then
 		if B3>0 then
@@ -1004,15 +1253,22 @@ function PhotonTorpedoData()
 end
 
 
-function DistanceCalculator()
+-- The direction/distance calculator of the 1978 game (COM 4). The SEC command gives the starting co-ordinates already
+-- written: the ones of our own sector
+function DistanceCalculator(StartRow, StartCol)
 	telePrint("KIRK: Computer, compute course and distance.")
 	--telePrint("COMPUTER: Current Sector "..Q1..","..Q2..". Coordinates: "..S1..","..S2)
-	io.write("COMPUTER: Starting co-ordinates (row,col)? ")
+	local y1, x1, Coord, inp1, inp2
+	if StartRow ~= nil then
+		y1, x1 = StartRow, StartCol
+		telePrint("COMPUTER: Starting co-ordinates (row,col)? "..math.floor(y1)..","..math.floor(x1))
+	else
+		io.write("COMPUTER: Starting co-ordinates (row,col)? ")
+		Coord = io.read()
+		inp1, inp2 = Coord:match("(%d+),(%d+)")
+		y1, x1 = tonumber(inp1), tonumber(inp2)
+	end
 
-	local Coord = io.read()
-	local inp1, inp2 = Coord:match("(%d+),(%d+)")
-	local y1, x1 = tonumber(inp1), tonumber(inp2)
-	
 	io.write("COMPUTER: Final co-ordinates (row,col)? ")
 	Coord = io.read()
 	inp1, inp2 = Coord:match("(%d+),(%d+)")
@@ -1026,26 +1282,15 @@ function DistanceCalculator()
 	return true
 end
 
--- Course and distance to the centre of a sector (computer option 6, or SEC at the main prompt)
+-- SEC at the main prompt (or computer option 6): the same as COM 4, with the starting co-ordinates already written.
+-- Like in the 1978 game, with sector numbers the distance is the warp factor, and the course and the warp lead to
+-- the same position of the other sector
 function SectorCourse()
 	if DamageLevel[8]<0 then
 		telePrint("SPOCK: Computer is inoperative, sir.")
 		return false
 	end
-	telePrint("KIRK: Computer, compute course to a sector.")
-	io.write("COMPUTER: Destination sector (row,col)? ")
-	local Coord = io.read()
-	local inp1, inp2 = Coord:match("(%d+)%s*,%s*(%d+)")
-	local row, col = tonumber(inp1), tonumber(inp2)
-	if row == nil or col == nil or row < 1 or row > 8 or col < 1 or col > 8 then
-		telePrint("COMPUTER: Unable to comply.")
-		return false
-	end
-	-- absolute coordinates in cells (the galaxy is 64x64): from our cell to the centre of the target sector
-	local FromX, FromY = (Q1-1)*8+S1, (Q2-1)*8+S2
-	local ToX, ToY = (row-1)*8+4.5, (col-1)*8+4.5
-	PrintDistanceAndDirection(ToX,ToY,FromX,FromY)
-	return true
+	return DistanceCalculator(Q1,Q2)
 end
 
 function StarbaseNavData()
@@ -1134,65 +1379,79 @@ function KlingonsAttack()
 	if K3<=0 then
 		return false
 	end
-	
+
 	-- "KLINGON [on viewscreen]: Enterprise, prepare to be boarded or destroyed."
 
-	if ShipDocked then
-		telePrint("SPOCK: Klingons are firing, but the Enterprise is protected by the Starbase shields.")
-		return false
-	end
 	print()
 	telePrint("<Klingons turn>")
+	if ShipDocked then
+		telePrint("SPOCK: We are docked, Captain. "..DockedBase().name.." shields will take the hits.")
+	end
 	for i,k in ipairs(EnemyShips) do
 		local KlingonEnergy = AllKlingons[k].energy
 		local KlingonName = AllKlingons[k].name
-		
+
 		if KlingonEnergy> 0 then
 			print()
 			local kx,ky,ksx,ksy = globalToLocalCoord(AllKlingons[k].x,AllKlingons[k].y)
-			
+
 			telePrint("SULU: Klingon ship at " ..kx..","..ky.." is firing, sir.")
 			local Distance = CalcDistanceOfShip(AllKlingons[k].x,AllKlingons[k].y,EntX,EntY)
 			local Hits = math.floor((KlingonEnergy/Distance)*(2+math.random()))+1
 			local SysDamaged = 0
-			ShieldLevel = ShieldLevel-Hits
 
 			-- this is a strange choice. Energy of the klingon decrease when they fire
 			-- but it does not depend on the power used by the phasers
 			-- also it decreases a lot, because it can become 1/3 or 1/4 of the previous energy
 			-- would be better to use an algorithm similar to the one used for the Enterprise
 			AllKlingons[k].energy = KlingonEnergy/(3+math.random())
-				
-			if ShieldLevel<0 then
-				telePrint("** SPOCK: Phaser penetrated the shields, Captain. All decks report damage. **")
-				EnterpriseDestroyed()
-				GameOver = true
-				return true
-			end
-			telePrint("SPOCK: Phaser hit on port deflector four, Captain. "..Hits.." units of power lost.")
 
-			if Hits>19 and (ShieldLevel==0 or (math.random()<.6 and (Hits/ShieldLevel) > 0.02)) then
-				SysDamaged=FNR(1)
-				DamageLevel[SysDamaged]= DamageLevel[SysDamaged] - (Hits/ShieldLevel) - (0.5 * math.random())
-				telePrint("SCOTT: Sir, "..DeviceNames[SysDamaged].." was damaged by the hit.")
-			end
-
-			-- v1.5: a hit that damaged no system can still strain the warp engines: the warp factor drops by 1 to 3,
-			-- never below 1 (the engines are not broken: that is still DamageLevel[1] < 0)
-			if SysDamaged == 0 and math.random() < WarpStrainChance then
-				local Before = WarpLimitNow()
-				WarpLimit = math.max(1, WarpLimit - math.random(1,3))
-				if WarpLimitNow() < Before then
-					telePrint("SCOTT: Captain, we're losing power in the warp engines.")
+			local Base = DockedBase()
+			if Base then
+				-- v1.8, docked: the starbase shields take the hit, until they collapse
+				Base.energy = Base.energy-Hits
+				if Base.energy <= 0 then
+					telePrint("SPOCK: "..Base.name.." took the hit, "..Hits.." units.")
+					StarbaseGoesDark(Base)
+				else
+					telePrint("SPOCK: "..Base.name.." took the hit, "..Hits.." units. Starbase shields at "..formatBaseShields(Base)..".")
 				end
-			end
-
-			if ShieldLevel>(ShieldLevel+Hits)/2 and SysDamaged == 0 then
-				telePrint("SCOTT: Shields still holding, sir.")
-			elseif ShieldLevel<20 then
-				telePrint("SPOCK: Captain, shields are down. We cannot survive another hit.")
 			else
-				telePrint("SPOCK: Shields are down to "..ShieldLevel.." units.")
+				ShieldLevel = ShieldLevel-Hits
+				if ShieldLevel<0 then
+					telePrint("** SPOCK: Phaser penetrated the shields, Captain. All decks report damage. **")
+					EnterpriseDestroyed()
+					GameOver = true
+					return true
+				end
+				telePrint("SPOCK: Phaser hit on port deflector four, Captain. "..Hits.." units of power lost.")
+
+				if Hits>19 and (ShieldLevel==0 or (math.random()<.6 and (Hits/ShieldLevel) > 0.02)) then
+					SysDamaged=FNR(1)
+					DamageDevice(SysDamaged, (Hits/ShieldLevel) + (0.5 * math.random()))
+					telePrint("SCOTT: Sir, "..DeviceNames[SysDamaged].." was damaged by the hit.")
+				end
+
+				-- v1.5: a hit that damaged no system can still strain the warp engines. From v1.7 a strain is 1 to 4 points of
+				-- damage to the warp engines (they still work, with a lower max warp). It adds up, but it never breaks them
+				if SysDamaged == 0 and math.random() < WarpStrainChance then
+					local Before = WarpMaxNow()
+					local Strain = 1 + math.random()*3
+					if DamageLevel[1] > -WarpStrainMax then
+						DamageLevel[1] = math.max(-WarpStrainMax, math.min(DamageLevel[1], 0) - Strain)
+					end
+					if WarpMaxNow() < Before then
+						telePrint("SCOTT: Captain, we're losing power in the warp engines.")
+					end
+				end
+
+				if ShieldLevel>(ShieldLevel+Hits)/2 and SysDamaged == 0 then
+					telePrint("SCOTT: Shields still holding, sir.")
+				elseif ShieldLevel<20 then
+					telePrint("SPOCK: Captain, shields are down. We cannot survive another hit.")
+				else
+					telePrint("SPOCK: Shields are down to "..ShieldLevel.." units.")
+				end
 			end
 		end
 	end
@@ -1282,6 +1541,7 @@ function FirePhotonTorpedoes()
 			ShipCondition = CheckShipStatus()	-- status might be green now
 			
 			if K3 == 0 then
+			SectorCleared()
 				print()
 				ShortRangeSensorScan()
 			end
@@ -1412,6 +1672,7 @@ function FirePhasers()
 		end
 	end
 	if K3 == 0 then
+		SectorCleared()
 		print()
 		ShortRangeSensorScan()
 	else KlingonsAttack()
@@ -1515,6 +1776,9 @@ end
 
 function CourseControl()
 	telePrint("KIRK: Set a course, Mister Sulu.")
+	
+	-- v1.8: docked, under attack and with the shields down: Spock asks to raise them first
+	if ShieldsNeededToLeave() then return false end
 
 	ShowDirections()	--# the original BASIC code does not show this, comment if you want
 
@@ -1526,9 +1790,8 @@ function CourseControl()
 		telePrint("SULU: I can't feed these coordinates into the panel, sir. It rejects the course change.")
 		return false
 	end
-	-- broken warp engines: only impulse power, warp 0.2. Strained ones (v1.5): the warp factor of WarpLimit
-	local MaxWarpNum = WarpLimitNow()
-	if DamageLevel[1]<0 then MaxWarpNum = 0.2 end
+	-- broken warp engines (-5 or less): only impulse power, warp 0.2. Strained ones (v1.5, v1.7): a lower max warp
+	local MaxWarpNum = WarpMaxNow()
 	MaxWarp = string.format("%g", MaxWarpNum)
 
 	WarpFactor = nil
@@ -1544,7 +1807,7 @@ function CourseControl()
 		
 		if WarpFactor == nil then
 			telePrint("SULU: You mean "..MaxWarp..", Captain? ")
-		elseif (DamageLevel[1]<0 and WarpFactor >.2) then
+		elseif (WarpBroken() and WarpFactor >.2) then
 			telePrint("SCOTT: Sorry Captain, our star drive is completely burned out. The only thing we have left is impulse power. Max speed = 0.2")
 			WarpFactor = nil
 		elseif MaxWarpNum < 8 and WarpFactor > MaxWarpNum then
@@ -1574,6 +1837,9 @@ function CourseControl()
 		return false
 	end
 	
+	-- v1.8: the Enterprise leaves the starbase now, so the Klingons fire on her and not on the starbase
+	CastOff()
+	
 	-- 2) Klingons move (before Enterprise moves)
 	-- Now they move randomly but they should be smarter than this
 	
@@ -1600,11 +1866,7 @@ function CourseControl()
 		RepairFactor=1
 	end
 
-	-- strained warp engines recover as the other systems: one warp factor for each day of travel
-	if WarpLimit < 8 then
-		WarpLimit = math.min(8, WarpLimit + RepairFactor)
-		if WarpLimit >= 8 then telePrint("SCOTT: Captain, "..DeviceNames[1].." has been repaired.") end
-	end
+	local WasBroken = WarpBroken()
 
 	devIndex = 0
 	for i=1,8 do
@@ -1630,9 +1892,14 @@ function CourseControl()
 			end
 		else
 			-- it' possible that something that just got repaired, it's broken here, nonsense
-			DamageLevel[devIndex]=DamageLevel[devIndex]-(math.random()*5+1)
+			DamageDevice(devIndex, math.random()*5+1)
 			telePrint("SPOCK: Damage in "..DeviceNames[devIndex]..", Captain.")
 		end
+	end
+
+	-- v1.7: the warp engines are not broken any more, but not repaired either
+	if WasBroken and not WarpBroken() and DamageLevel[1] < 0 then
+		telePrint("SCOTT: Captain, the warp engines are working again, but strained. Max warp "..string.format("%g", WarpMaxNow())..".")
 	end
 
 	-- 6) Finally the Enterprise can move
@@ -1748,8 +2015,8 @@ function generate_galaxy_and_objects()
 			local bx,by = PlaceElementInSector(x,y,10+addedBases)	-- place a starbase in random coordinates of sector
 
 			local BaseName = "Starbase "..addedBases
-			local BaseEnergy = math.random(9000,15000)
-			AllStarbases[addedBases] = {x=bx,y=by,name=BaseName,energy=BaseEnergy}
+				local _ = math.random(9000,15000)	-- the old energy of the starbases, unused: kept so that a seed gives the same galaxy as before
+				AllStarbases[addedBases] = {x=bx,y=by,name=BaseName,energy=BaseMaxEnergy,torpedoes=BaseMaxTorpedoes,aidGiven=false,dark=false}
 		end
 	end
 
@@ -1814,7 +2081,6 @@ function generate_new_game()
 	for i=1,8 do
 		DamageLevel[i]=0
 	end
-	WarpLimit = 8	-- v1.5: the warp factor of the strained warp engines (8: not strained)
 
 	-- init galaxy
 	generate_galaxy_and_objects();
@@ -1892,6 +2158,9 @@ MaxTorpedoes=10
 KlingonBaseEnergy=160	-- Klingon ship energy range from 0.5x to 2x this value (this value is 200 in the original)
 MaxStarsPerSector = 7
 WarpStrainChance = 0.2	-- v1.5: a Klingon hit that damages no system strains the warp engines this often
+BaseMaxEnergy = 3000	-- v1.8: energy of a starbase, also the power of its shields
+BaseMaxTorpedoes = 10	-- and its torpedoes: both are full again each time the Enterprise enters the sector
+EmergencyEnergy = 300	-- what a starbase gives under attack, with one torpedo
 
 generate_new_game();
 
@@ -1946,6 +2215,7 @@ while (not GameOver) do
 		smallDelay(1)
 	end	
 
+	RefreshStarbase()
 	checkIfDocked()
 	ShortRangeSensorScan()
 	
