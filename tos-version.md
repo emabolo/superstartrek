@@ -71,7 +71,7 @@ In the original game, if you were far from a starbase, the only way to repair th
 
 Type `REP`, `REP 2` (the number of the system, as in the damage report) or `REP A` (all the systems). `DAM` only shows the damage report; at a starbase it goes straight on to the repairs, as before.
 * **At a starbase** the repair party fixes all the systems in less than a day. Scotty gives you an estimate and asks for permission (Y/N). It works even if Damage Control is broken, but not under attack (see the starbases below).
-* **Far from a starbase** you can't repair anything while there are Klingons in the sector. Scotty lists the damaged systems with the time he needs, you choose one (or `A` for all of them, `0` to cancel) and he asks for permission. Repairing one system takes 80% of its damage in stardates; repairing all of them takes the worst damage plus 10%. The time is rounded up to a tenth of a stardate, and it's never less than one stardate. The systems you don't choose stay broken. No random events happen, and it doesn't use energy. If only one system is damaged, there is nothing to choose: Scotty gives you the estimate and asks for permission.
+* **Far from a starbase** you can't repair anything while there are Klingons in the sector. Scotty lists the damaged systems with the time he needs, you choose one (or `A` for all of them, `0` to cancel) and he asks for permission. Repairing one system takes 80% of its damage in stardates; repairing all of them takes the worst damage plus 10%. The time is rounded up to a tenth of a stardate, and it's never less than one stardate. The systems you don't choose stay broken. No random events happen, and it doesn't use energy. If only one system is damaged, there is nothing to choose: Scotty gives you the estimate and asks for permission. If there is a working starbase in the sector, Scotty also reminds you that reaching it would make the repairs much faster.
 * **If the estimate is as long as the days you have left**, or longer, Spock stops the repairs: they would be the end of the Federation. (At a starbase, before this rule you could finish the repairs after the deadline and still win.)
 * **If Damage Control is broken**, Scotty can't give any estimate. He lists the damaged systems, and you decide without knowing how long it will take: you find out at the end. If you have less than 10 days left, Spock warns you, but you can go on. If the time runs out during the repairs, you lose the mission.
 * If the only problem is the strained warp engines, `REP` does nothing: Scotty takes care of them while you travel. Broken engines are brought back to warp 4.8 only (see the warp engines above).
@@ -101,6 +101,9 @@ Unfortunately, despite this change of scale, the game time doesn't make any sens
 ## Version history
 The version number and the date are written at the top of `startrek-tos.lua`.
 
+**1.9 - 3 December 2026**
+* `REP` in the sector of a starbase: Scotty says that reaching it would make the repairs much faster.
+
 **1.8 - 3 December 2026**
 * Starbases have limited resources (3000 energy, 10 torpedoes, full again when you re-enter the sector), take the Klingon hits when you are docked, and go dark when their energy is gone.
 * Emergency docking under attack: 300 units of energy and a torpedo, once.
@@ -114,6 +117,7 @@ The version number and the date are written at the top of `startrek-tos.lua`.
 **1.6 - 2 December 2026**
 * `SEC` works like `COM 4`, with the co-ordinates of your sector already written as the starting point.
 * No more long decimals in the status report (Lua 5.5).
+
 **1.5 - 1 December 2026**
 * Added strained warp engines: some Klingon hits lower the maximum warp (reworked in 1.7).
 

@@ -11,7 +11,7 @@
 *************************************************************
 *** "TOS" edition by Emanuele Bolognesi
 ***
-*** Version 1.8 - 3 December 2026
+*** Version 1.9 - 3 December 2026
 ***
 *** HISTORY
 *** 1.0  October 2020      LUA conversion and first TOS edition
@@ -37,6 +37,8 @@
 ***                        gives 300 energy and a torpedo only once (patching
 ***                        phasers or tubes if both are broken); a starbase
 ***                        with no energy goes dark; no repairs under attack
+*** 1.9  3 December 2026   REP in the sector of a starbase: Scott says that
+***                        docking would make the repairs much faster
 ***
 *** USAGE: lua startrek-tos.lua [seed] [fast] [difficulty=1-4]
 ***
@@ -977,6 +979,14 @@ function RepairAtStarbase(Damaged)
 	end
 end
 
+-- a repair by the crew in the sector of a starbase: Scott reminds us that docking is much better (if the starbase has power)
+function StarbaseRepairHint(Before)
+	local Base = CurrentBase()
+	if Base and not BaseIsDark(Base) then
+		telePrint((Before or "").."SCOTT: If we reach the starbase, Captain, the repairs will be much faster.")
+	end
+end
+
 -- far from any starbase: the crew repairs one system, or all of them, and it takes a long time.
 -- With Damage Control broken there are no estimates: the captain finds out how long it took at the end
 function RepairByCrew(Damaged, Choice)
@@ -999,7 +1009,8 @@ function RepairByCrew(Damaged, Choice)
 		end
 	end
 
-	if Choice == nil then
+	local Listed = Choice == nil
+	if Listed then
 		if Blind then
 			telePrint("SCOTT: Damage Control is down, Captain. I can't give you an estimate.")
 			telePrint("SCOTT: These are the systems we can work on:\n")
@@ -1018,6 +1029,7 @@ function RepairByCrew(Damaged, Choice)
 		else
 			telePrint("  A  "..formatWithSpaces("ALL SYSTEMS",22)..formatStardates(TimeForAll))
 		end
+		StarbaseRepairHint("\n")
 		io.write("\nSCOTT: Which one, sir (0 to cancel)? ")
 		Choice = io.read()
 	end
@@ -1054,6 +1066,7 @@ function RepairByCrew(Damaged, Choice)
 	if Blind then
 		local What = Device and ("the "..DeviceNames[Device]) or "all systems"
 		telePrint("SCOTT: We can try to repair "..What..", but I don't know how long it will take.")
+		if not Listed then StarbaseRepairHint() end
 		-- the warning depends only on the days left, so it doesn't reveal anything about the damage
 		if StardatesLeft() < 10 - RepairSlack then
 			local Left = math.floor(StardatesLeft()*10 + RepairSlack)/10
@@ -1061,6 +1074,7 @@ function RepairByCrew(Damaged, Choice)
 		end
 	else
 		telePrint("SCOTT: Estimate time to repair "..Name..": "..formatStardates(Time)..".")
+		if not Listed then StarbaseRepairHint() end
 		if Time >= StardatesLeft() - RepairSlack then
 			SpockStopsRepairs()
 			return

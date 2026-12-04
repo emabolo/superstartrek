@@ -29,7 +29,7 @@ You will notice that I didn't use the normal `print`. The reason is a full speed
 
 Versions included:
 
-- **startrek-tos.lua** : an enhanced version of the LUA port, with the *voices* of the original Star Trek: The Original Series cast, a new game balance and new commands (current version: 1.8) - [see here](https://github.com/emabolo/superstartrek/blob/master/tos-version.md) for more info;
+- **startrek-tos.lua** : an enhanced version of the LUA port, with the *voices* of the original Star Trek: The Original Series cast, a new game balance and new commands (current version: 1.9) - [see here](https://github.com/emabolo/superstartrek/blob/master/tos-version.md) for more info;
 - **superstartrek.lua** : 100% faithful port to LUA of the 1978 BASIC version;
 - **superstartrek.pl** : this is the first version I wrote. Perl is already installed on Mac, so it might be easier to try this one if you just want to play it. Mostly aligned with the LUA version, the only difference is the Perl version uses `select` for the delay, which could be a bit more precise. Also, in Perl the main code is on top, while functions are below, I find it easier to read.
 
