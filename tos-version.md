@@ -22,52 +22,49 @@ When you use the long-range sensors:
 When you find a Klingon, you will see:
 `KIRK: All hands, battle stations. Red alert. I repeat, red alert.` ("Arena")
 
-And so on. Now you can really "hear" the original voices. I find it pretty cool. Maybe I will add some variations, let's see.
+And so on. Now you can really "hear" the original voices.
 
 ## Trigonometric functions
-The original game code didn't use any trigonometric functions, probably because `sin()` and `cos()` were not available in BASIC when the original Star Trek game was written. The code uses some clever math tricks to calculate the course between 2 points and the vector of the movement of the Enterprise.
+The original game code didn't use any trigonometric functions, probably because `sin()` and `cos()` were not available in BASIC when the original Star Trek game was written. The code uses some clever math tricks to calculate the course between 2 points and the Enterprise's movement vector.
 
-The course calculation is not 100% accurate, but considering the screen is small (only 8x8 cells), the error is negligible. In fact, my torpedoes never missed a target because of this. In any case, I rewrote this part using the arctangent (`math.atan2`, or `math.atan(y, x)` in Lua 5.3 and later). Mostly because I want the code to be safe if I decide to increase the screen size in a new version. There is no impact in terms of gameplay.
+The course calculation isn't 100% accurate, but given the screen is small (only 8x8 cells), the error was negligible. In fact, my torpedoes never missed a target because of this. In any case, I rewrote this part using the arctangent (`math.atan2`, or `math.atan(y, x)` in Lua 5.3 and later). Mostly because I want the code to be safe if I decide to increase the screen size in a new version. This doesn't change gameplay, but the Enterprise's movement is affected by the new math.
 
-Instead, the movement of the Enterprise is heavily impacted by the introduction of trigonometry. Let's see why.
-The distance covered by the Enterprise is 8 cell x Warp Speed. For example, when the ship moves to the right at warp speed 1, it covers a distance of 8 cells. A warp speed of 0.5 is 4 cells, and so on. All good until it's a horizontal or vertical movement.
+The distance covered by the Enterprise is 8 cells per Warp Speed. For example, when the ship moves to the right at warp speed 1, it covers a distance of 8 cells. A warp speed of 0.5 is 4 cells, and so on. All good until it's a horizontal or vertical movement.
 But in the original code, when the Enterprise moves at 45° - let's say north-east - at warp speed 1, it goes 8 cells up and 8 cells right, which is a distance of 11.3, not 8! If it moves north-north-east, something in the middle: 8 cells up and 4 cells right, which is a distance of 8.9. Basically, the Enterprise is faster if the direction is close to 45°.
-Rewriting the code, I introduced `sin()` and `cos()` to calculate the movement, so the math is now correct: Warp Speed 1 is always a distance of 8, regardless of the angle.
-
-The gameplay is impacted because, in the original version, when you move at warp speed 1, you always land in another sector. This is not true anymore when you are moving diagonally.
+In my version, I introduced `sin()` and `cos()` to calculate the movement, so the math is now correct: Warp Speed 1 is always a distance of 8, regardless of the angle. This means if you want to reach the sector north-east of you, you need to use Warp 1.4, and not Warp 1.
 
 ## Persistent Objects
 To save memory, the author decided to split the game map into *sectors* (called *quadrants* in the original version - see later) and store only the number of stars, enemy ships, and starbases present in that specific sector. When the Enterprise enters a sector, the program places the required objects in random locations. If there are enemy ships, it also calculates their energy. This is a pretty smart trick; this way, the entire galaxy is stored in an 8x8 array.
 
-The side effect is that when you go back to a sector you have already visited, you will notice that the stars and starbases are in different positions. Even worse, if you have already reduced a Klingon to 1 point of energy, but for some reason, you leave the sector without destroying it, when you go back, you will find a fresh new Klingon ship.
+The side effect is that when you return to a sector you have already visited, you will notice the stars and starbases are in different positions. Even worse, if you have already reduced a Klingon to 1 point of energy but, for some reason, leave the sector without destroying it, you will find a fresh Klingon ship when you go back.
 
-In my version, I introduced a 64x64 array to store every cell of the galaxy. There is also an array of all Klingon ships, with their coordinates, energy level, and even their name. If you leave a sector and later go back to it, you will find the same situation.
-More than an improvement to the game, this is more to support future development and additional features (such as Klingons that move from one sector to another to hunt you).
+In this version, I introduced a 64x64 array to store every cell of the galaxy. I also added an array of all Klingon ships, with their coordinates, energy level, and even their names. If you leave a sector and later return, you will find the same situation.
 
 ## New game balance and new commands
+Most of the recent work focused on game balance. I wanted to fine-tune everything to make the game challenging for expert users and easy for newbies.
 ### Difficulty levels
 The game has four levels, from 1 (easy) to 4 (very hard). The default is level 3. I changed how they work:
-* **Starbases:** the number is not random any more: 4, 3, 3 or 2, depending on the level. It's the key factor of the difficulty: with fewer starbases, you fight farther from the places where you can repair the ship and refill the energy.
+* **Starbases:** the number is not random anymore: 4, 3, 3 or 2, depending on the level. It's the key factor in the difficulty: with fewer starbases, you fight farther from the places where you can repair the ship and refill the energy.
 * **Klingons:** from 20-25 on level 1 to 29-34 on level 4 (23-28 on level 2, 26-31 on level 3).
 * **Days:** they depend on the number of Klingons, with a fixed ratio for each level: 1.7 days for each ship on level 1 (as in the 1978 game), then 1.4, 1.25 and 1.15 on level 4, plus or minus one day.
 * **Klingon ships** have more energy at the higher levels.
 
-You can choose the level, and the galaxy, when you start the game: `lua startrek-tos.lua [seed] [fast] [difficulty=1-4]`, in any order. A number is the seed, so you can play the same galaxy again; `fast` removes the teleprinter delays; `difficulty` sets the level.
+You can choose the level and the galaxy when you start the game: `lua startrek-tos.lua [seed] [fast] [difficulty=1-4]`, in any order. A number is the seed, so you can replay the same galaxy; `fast` removes the teleprinter delays; `difficulty` sets the level.
 
 ### Warp engines
 The warp engines have one damage value, like the other systems, but they don't break with any damage:
 * **0 to -0.9:** they work normally (warp 8).
-* **-1 to -4.9: strained.** The maximum warp goes down by 0.8 for each point: -1 is warp 7.2, -2 is 6.4, -3 is 5.6, -4 is 4.8. The question about the warp speed shows the limit (for example "Warp Speed (0-6.4)?"), and `DAM` shows it next to the engines ("MAX WARP 6.4"). If you ask for more, Scotty says "if we try, we'll overload our own engines".
+* **-1 to -4.9: strained.** The maximum warp goes down by 0.8 for each point: -1 is warp 7.2, -2 is 6.4, -3 is 5.6, -4 is 4.8. The question about the warp speed shows the limit (for example, "Warp Speed (0-6.4)?"), and `DAM` shows it next to the engines ("MAX WARP 6.4"). If you ask for more, Scotty says "if we try, we'll overload our own engines".
 * **-5 or less: broken.** Only warp 0.2, as in the original game.
 
-A real damage (a Klingon hit or a random event) always starts from -5, then adds the usual amount. A Klingon hit that doesn't damage any system can still strain the engines: there is a 20% chance that it takes 1 to 4 points. Several hits add up, but a strain never goes beyond -4.9, so it never breaks them (the minimum is warp 4). Scotty tells you when it happens, with a line from the episodes.
+Real damage (a Klingon hit or a random event) always starts from -5, then adds the usual amount. A Klingon hit that doesn't damage any system can still strain the engines: there is a 20% chance that it takes 1 to 4 points. Several hits add up, but a strain never goes beyond -4.9, so it never breaks them (the minimum is warp 4). Scotty tells you when it happens, with a line from the episodes.
 
-The engines recover by one point for each day of travel, or with the repairs at a starbase. When broken engines are working again, strained, Scotty tells you the new maximum warp. A broken engine, repaired by the crew with `REP`, goes back to -4 (warp 4.8) only, at 80% of the points above -4 (one stardate at least); the strained engines are not touched, because Scotty nurses them while you travel.
+The engines recover by one point for each day of travel, or with the repairs at a starbase. When broken engines are working again, strained, Scotty tells you the new maximum warp. A broken engine, repaired by the crew with `REP`, goes back to -4 (warp 4.8) only, at 80% of the points above -4 (at least one stardate); the strained engines are not touched, because Scotty nurses them while you travel.
 ### SEC command
 Type `SEC` (or `COM` and then `6`) and enter the sector you want to reach as `row,col`. It is the direction/distance calculator of the 1978 game (`COM 4`), with the starting co-ordinates already written: the ones of your own sector. The distance is already the warp factor, and the course and the warp lead you to the same position of the other sector, not to its centre. It doesn't tell you if there is a star in the way: that part is still yours. It needs the Library-Computer working.
 
 ### REP command
-In the original game, if you were far from a starbase, the only way to repair the damage was to travel until the systems were fixed. `REP` does the same in one command, at a similar cost in time. Time is precious, so use it as a last resort.
+In the original game, if you were far from a starbase, the only way to repair the damage was to travel until the systems were fixed. `REP` does the same in one command, at a similar time cost. Time is precious, so use it as a last resort.
 
 Type `REP`, `REP 2` (the number of the system, as in the damage report) or `REP A` (all the systems). `DAM` only shows the damage report; at a starbase it goes straight on to the repairs, as before.
 * **At a starbase** the repair party fixes all the systems in less than a day. Scotty gives you an estimate and asks for permission (Y/N). It works even if Damage Control is broken, but not under attack (see the starbases below).
@@ -87,6 +84,7 @@ The Enterprise still docks by itself when a move ends in one of the 8 cells arou
 * **Damage Control** reports the damage, but the starbase has no repair party to spare under attack: `REP` is refused until the Klingons are gone.
 * **Leaving the starbase:** the Enterprise leaves it when you give the `NAV` command, so the Klingons fire on the ship, not on the starbase. If you are docked, under attack, and the shields are down, Spock cancels the command and suggests raising the deflectors first. Moving without shields would be suicide: if the shields can't be raised, the best thing is to stay and fight with the phasers from where you are.
 * `STA` shows the shields, the energy and the torpedoes of the starbase.
+
 ## Other changes
 The original game imagines that the Enterprise is patrolling the entire galaxy, divided into 64 *quadrants*. Each *quadrant* is a portion of space, with usually less than 10 stars, up to 3 Klingon ships, and if you are lucky, a starbase.
 Clearly, this doesn't make any sense. The entire galaxy has 100 thousand million stars. In reality, the game screen is more similar to the definition of "sectors" in the Star Trek lore. According to memory alpha, a sector is:
