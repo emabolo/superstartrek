@@ -29,7 +29,7 @@ The original game code didn't use any trigonometric functions, probably because 
 
 The course calculation isn't 100% accurate, but given the screen is small (only 8x8 cells), the error was negligible. In fact, my torpedoes never missed a target because of this. In any case, I rewrote this part using the arctangent (`math.atan2`, or `math.atan(y, x)` in Lua 5.3 and later). Mostly because I want the code to be safe if I decide to increase the screen size in a new version. This doesn't change gameplay, but the Enterprise's movement is affected by the new math.
 
-The distance covered by the Enterprise is 8 cells per Warp Speed. For example, when the ship moves to the right at warp speed 1, it covers a distance of 8 cells. A warp speed of 0.5 is 4 cells, and so on. All good until it's a horizontal or vertical movement.
+The distance covered by the Enterprise is 8 cells per Warp Speed. For example, when the ship moves to the right at warp speed 1, it covers a distance of 8 cells. A warp speed of 0.5 is 4 cells, and so on. All good as long as it's a horizontal or vertical movement.
 But in the original code, when the Enterprise moves at 45° - let's say north-east - at warp speed 1, it goes 8 cells up and 8 cells right, which is a distance of 11.3, not 8! If it moves north-north-east, something in the middle: 8 cells up and 4 cells right, which is a distance of 8.9. Basically, the Enterprise is faster if the direction is close to 45°.
 In my version, I introduced `sin()` and `cos()` to calculate the movement, so the math is now correct: Warp Speed 1 is always a distance of 8, regardless of the angle. This means if you want to reach the sector north-east of you, you need to use Warp 1.4, and not Warp 1.
 
