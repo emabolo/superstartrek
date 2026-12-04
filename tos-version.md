@@ -7,12 +7,12 @@ Unlike the other LUA version, this is not a 100% faithful port of the original c
 * Other minor changes, such as "Sectors" instead of "Quadrants".
 
 ## Game Messages
-Spock, Scott, Chekov, and the others make a brief appearance in the original game with some occasional messages. I thought it would be fun if  **all** the game messages were not invented by taken from the Star Trek Episodes' original transcripts. So I downloaded all the episodes transcripts of the 3 seasons of Star Trek. Then I opened the game code, and for each message, I searched through the text to find something that the original characters have said, and that can be appropriate. In most of the cases, I was able to use the lines without changing anything. In some cases, I have to adapt a bit, trying to maintain the character style. So now, when you use the phasers, you will read:
+Spock, Scott, Chekov, and the others make a brief appearance in the original game with some occasional messages. I thought it would be fun if  **all** the game messages were not invented but taken from the Star Trek Episodes' original transcripts. So I downloaded all the episodes transcripts of the 3 seasons of Star Trek. Then I opened the game code, and for each message, I searched through the text to find something that the original characters have said, and that can be appropriate. In most of the cases, I was able to use the lines without changing anything. In some cases, I had to adapt a bit, trying to maintain the character style. So now, when you use the phasers, you will read:
 
 `KIRK: Fire phasers, Mister Chekov.` (taken from the episode "Obsession")
 `CHEKOV: Main phasers armed and ready, sir.` ("The Trouble With Tribbles")
 
-If Phasers don't damage the Klingons, Checkov will say:
+If Phasers don't damage the Klingons, Chekov will say:
 `CHEKOV: Phasers ineffectual, sir.` ("Obsession")
 
 When you use the long-range sensors:
@@ -89,7 +89,7 @@ The Enterprise still docks by itself when a move ends in one of the 8 cells arou
 * `STA` shows the shields, the energy and the torpedoes of the starbase.
 ## Other changes
 The original game imagines that the Enterprise is patrolling the entire galaxy, divided into 64 *quadrants*. Each *quadrant* is a portion of space, with usually less than 10 stars, up to 3 Klingon ships, and if you are lucky, a starbase.
-Clearly, this doesn't make any sense. The entire galaxy has 100 thousand millions stars. In reality, the game screen is more similar to the definition of "sectors" in the Star Trek lore. According to memory alpha, a sector is:
+Clearly, this doesn't make any sense. The entire galaxy has 100 thousand million stars. In reality, the game screen is more similar to the definition of "sectors" in the Star Trek lore. According to memory alpha, a sector is:
 
 >a volume of space approximately twenty light-years across. A typical sector in Federation space will contain about 6 to 10 star systems.
 
@@ -143,5 +143,5 @@ The version number and the date are written at the top of `startrek-tos.lua`.
 **1.0 - October 2020**
 * First TOS version.
 
-This is now my favorite version, so I will continue developing the TOS one. If you want a more vintage experience, go for the default one.
+This is now my favorite version, and 1.9 should be its final release. If you want a more vintage experience, go for the default one.
 
