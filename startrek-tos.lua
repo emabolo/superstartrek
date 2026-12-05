@@ -11,7 +11,7 @@
 *************************************************************
 *** "TOS" edition by Emanuele Bolognesi
 ***
-*** Version 1.9 - 3 December 2026
+*** Version 1.91 - 5 December 2026
 ***
 *** HISTORY
 *** 1.0  October 2020      LUA conversion and first TOS edition
@@ -39,6 +39,8 @@
 ***                        with no energy goes dark; no repairs under attack
 *** 1.9  3 December 2026   REP in the sector of a starbase: Scott says that
 ***                        docking would make the repairs much faster
+*** 1.91 5 December 2026   Fixed a division by zero: a Klingon hit that left
+***                        the shields at exactly 0 damaged a system forever
 ***
 *** USAGE: lua startrek-tos.lua [seed] [fast] [difficulty=1-4]
 ***
@@ -1442,7 +1444,11 @@ function KlingonsAttack()
 
 				if Hits>19 and (ShieldLevel==0 or (math.random()<.6 and (Hits/ShieldLevel) > 0.02)) then
 					SysDamaged=FNR(1)
-					DamageDevice(SysDamaged, (Hits/ShieldLevel) + (0.5 * math.random()))
+					-- v1.91: a hit that leaves the shields at exactly 0 used to divide by zero (the system was
+					-- damaged "infinitely"): it counts as 5 units, as in the GUI version
+					local Ratio = 5
+					if ShieldLevel > 0 then Ratio = Hits/ShieldLevel end
+					DamageDevice(SysDamaged, Ratio + (0.5 * math.random()))
 					telePrint("SCOTT: Sir, "..DeviceNames[SysDamaged].." was damaged by the hit.")
 				end
 

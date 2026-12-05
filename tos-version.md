@@ -99,6 +99,9 @@ Unfortunately, despite this change of scale, the game time doesn't make any sens
 ## Version history
 The version number and the date are written at the top of `startrek-tos.lua`.
 
+**1.91 - 5 December 2026**
+* Fixed a division by zero: a Klingon hit that left the shields at exactly 0 damaged a system forever (traveling never repaired it). It now counts as 5 units of damage.
+
 **1.9 - 3 December 2026**
 * `REP` in the sector of a starbase: Scotty says that reaching it would make the repairs much faster.
 
@@ -141,5 +144,5 @@ The version number and the date are written at the top of `startrek-tos.lua`.
 **1.0 - October 2020**
 * First TOS version.
 
-This is now my favorite version, and 1.9 should be its final release. If you want a more vintage experience, go for the default one.
+This is now my favorite version, and 1.91 (the 1.9 with a bug fix) should be its final release. If you want a more vintage experience, go for the default one.
 
